@@ -1,15 +1,20 @@
 from confluent_kafka import TopicPartition,KafkaException
-BOOTSTRAP = "localhost:19092,localhost:29092,localhost:39092"
+import os
+import os
+
+BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:19092,localhost:29092,localhost:39092")
 
 FOUND = "tg.found"
 SEEDS = "tg.seeds"
 REGISTRY = "tg.registry"
 EDGES = "tg.edges"
 DLQ = "tg.dlq"
+RAW = "tg.raw"
 
 MAX_DEPTH = 1
 BATCH_SIZE = 10
 WORKER_BATCH = 1
+MIN_MENTIONS = 1
 
 def commit_positions(msgs):
     pos = {}
@@ -50,11 +55,31 @@ def dlq_payload(msg, error):
         "source": {"topic": msg.topic(), "partition": msg.partition(), "offset": msg.offset()},
         "raw": msg.value().decode("utf-8", errors="replace") if msg.value() else None,
     }
-def normalize_channel_id(raw_id):
-    if raw_id is None:
-        return None
-    s = str(raw_id).strip()
-    s = s.replace("https://t.me/", "").replace("http://t.me/", "").lstrip("@")
-    if s.isdigit():
-        return int(s)
-    return s.lower()
+
+async def normalize_channel_id(client, channel_identifier) -> int:
+    if isinstance(channel_identifier, int):
+        return channel_identifier
+
+    if isinstance(channel_identifier, str):
+        clean_id = channel_identifier.strip()
+        if clean_id.lstrip("-").isdigit():
+            return int(clean_id)
+        if "t.me/" in clean_id:
+            clean_id = clean_id.split("t.me/")[-1].split("/")[0]
+        usernames_to_try = [clean_id]
+        if not clean_id.startswith("@"):
+            usernames_to_try.insert(0, f"@{clean_id}")
+
+        last_err = None
+        for uname in usernames_to_try:
+            try:
+                entity = await client.get_entity(uname)
+                return int(entity.id)
+            except Exception as e:
+                last_err = e
+
+        raise ValueError(
+            f"Failed to fetch an integer ID for '{channel_identifier}': {last_err}"
+        ) from last_err
+
+    raise ValueError(f"Invalid channel identifier type: {type(channel_identifier)}")

@@ -58,7 +58,7 @@ def intro() -> None:
                                    ---- \___|''', Fore.LIGHTMAGENTA_EX)
     logger.info("                     ===================================")
     logger.info("                     _TELEGRAM CHANNEL SNOWBALL SAMPLER_")
-    logger.info("                     Created by Tom Jarvis. Use for good")
+    logger.info("                     Created by Tom Jarvis + Andrii Marchuk. Use for good")
     logger.info("                     ===================================\n")
 
     printC(
