@@ -1,16 +1,14 @@
-# Віртуальне середовище
 .venv/
 venv/
 env/
 
-# Кеш Python
 __pycache__/
 *.pyc
 *.pyo
 
-# Логи та тимчасові файли
 *.log
 logs/
 
 .env
 var/sessions
+*.session
