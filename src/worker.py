@@ -1,3 +1,4 @@
+from confluent_kafka import Consumer, KafkaException, Producer, TopicPartition, OFFSET_BEGINNING, KafkaError
 import asyncio
 import json
 import logging
@@ -5,10 +6,6 @@ import os
 import socket
 import sys
 import uuid
-import re
-
-from confluent_kafka import Consumer, KafkaException, Producer, TopicPartition, OFFSET_BEGINNING, KafkaError
-
 from common import (
     BOOTSTRAP,
     DLQ,

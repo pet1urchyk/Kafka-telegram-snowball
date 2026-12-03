@@ -15,6 +15,7 @@ MAX_DEPTH = 1
 BATCH_SIZE = 10
 WORKER_BATCH = 1
 MIN_MENTIONS = 1
+TRIES = 3
 
 def commit_positions(msgs):
     pos = {}
@@ -37,7 +38,7 @@ def rewind(consumer, msgs):
         consumer.seek(TopicPartition(t, p, o))
 
 
-def commit_with_retry(producer, tries=3):
+def commit_with_retry(producer, tries=TRIES):
     for _ in range(tries):
         try:
             producer.commit_transaction()
