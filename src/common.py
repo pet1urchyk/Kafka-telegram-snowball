@@ -12,10 +12,11 @@ DLQ = "tg.dlq"
 RAW = "tg.raw"
 
 MAX_DEPTH = 1
-BATCH_SIZE = 10
-WORKER_BATCH = 1
+BATCH_SIZE = 100
+WORKER_BATCH = 5
 MIN_MENTIONS = 1
 TRIES = 3
+TIMEOUT = 1.0
 
 def commit_positions(msgs):
     pos = {}
