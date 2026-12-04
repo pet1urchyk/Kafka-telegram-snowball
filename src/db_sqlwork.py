@@ -2,48 +2,108 @@ import sqlite3
 
 DB_NAME = "crawler_local.db"
 
+def get_connection():
+    conn = sqlite3.connect(DB_NAME, timeout=30.0)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    return conn
+
 def init_db():
-    conn = sqlite3.connect(DB_NAME)
-    cursor = conn.cursor()
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS registry (
-            channel_id INTEGER PRIMARY KEY,
-            status TEXT,
-            depth INTEGER,
-            run_id TEXT,
-            username TEXT
-        )
-    """)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS edges (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            run_id TEXT,
-            from_id INTEGER,
-            to_id INTEGER,
-            type TEXT,
-            evidence TEXT
-        )
-    """)
-    
-    conn.commit()
-    conn.close()
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS registry (
+                channel_id INTEGER PRIMARY KEY,
+                status TEXT NOT NULL DEFAULT 'pending',
+                depth INTEGER,
+                run_id TEXT,
+                username TEXT
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS edges (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_id TEXT,
+                from_id INTEGER,
+                to_id INTEGER,
+                type TEXT,
+                evidence TEXT
+            )
+        """)
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_registry_status ON registry(status);
+        """)
+        conn.commit()
 
-def save_registry_state(channel_id, status, depth, run_id, username):
-    conn = sqlite3.connect(DB_NAME)
-    cursor = conn.cursor()
-    cursor.execute("""
-        INSERT OR REPLACE INTO registry (channel_id, status, depth, run_id, username)
-        VALUES (?, ?, ?, ?, ?)
-    """, (channel_id, status, depth, run_id, username))
-    conn.commit()
-    conn.close()
+def get_all_registry(limit=None):
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT channel_id, status, depth, run_id, username 
+            FROM registry
+            LIMIT ?
+        """, (limit,))
+        rows = cursor.fetchall()
+        return [
+            {
+                "channel_id": row[0],
+                "status": row[1],
+                "depth": row[2],
+                "run_id": row[3],
+                "username": row[4]
+            }
+            for row in rows
+        ]
 
-def save_edge(run_id, from_id, to_id, kind, evidence):
-    conn = sqlite3.connect(DB_NAME)
-    cursor = conn.cursor()
-    cursor.execute("""
-        INSERT INTO edges (run_id, from_id, to_id, type, evidence)
-        VALUES (?, ?, ?, ?, ?)
-    """, (run_id, from_id, to_id, kind, evidence))
-    conn.commit()
-    conn.close()    
+def get_all_edges(limit=None):
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT id, run_id, from_id, to_id, type, evidence 
+            FROM edges
+            LIMIT ?
+        """, (limit,))
+        rows = cursor.fetchall()
+        return [
+            {
+                "id": row[0],
+                "run_id": row[1],
+                "from_id": row[2],
+                "to_id": row[3],
+                "type": row[4],
+                "evidence": row[5]
+            }
+            for row in rows
+        ]
+
+def save_registry_batch(records): 
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.executemany("""
+            INSERT INTO registry (channel_id, status, depth, run_id, username)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(channel_id) DO UPDATE SET 
+                status=excluded.status, 
+                depth=excluded.depth, 
+                run_id=excluded.run_id, 
+                username=COALESCE(excluded.username, registry.username)
+        """, records)
+        conn.commit()
+
+def save_edges_batch(edges):
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.executemany("""
+            INSERT INTO edges (run_id, from_id, to_id, type, evidence)
+            VALUES (?, ?, ?, ?, ?)
+        """, edges)
+        conn.commit()
+
+def get_pending_channels():
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT channel_id, username, depth, run_id 
+            FROM registry 
+            WHERE status = 'pending'
+        """)
+        return cursor.fetchall()
