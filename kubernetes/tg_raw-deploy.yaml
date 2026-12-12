@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tg-raw
+  labels:
+    app: tg-raw
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: tg-raw
+  template:
+    metadata:
+      labels:
+        app: tg-raw
+    spec:
+      containers:
+        - name: tg-raw
+          image: tg-raw:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: crawler-config
+            - secretRef:
+                name: tg-secrets
+          env:
+            - name: TELEGRAM_SESSION_NAME
+              value: "/tmp/session_name"
+          command: ["sh", "-c"]
+          args:
+            - >
+              rm -f /tmp/session_name.session* &&
+              cp /app/var/sessions/session_name.session /tmp/session_name.session &&
+              exec python src/tg_raw.py
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "128Mi"
+            limits:
+              cpu: "300m"
+              memory: "256Mi"
+          volumeMounts:
+            - name: session-volume
+              mountPath: /app/var/sessions/session_name.session
+              subPath: session_name.session
+      volumes:
+        - name: session-volume
+          secret:
+            secretName: tg-session-file

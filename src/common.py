@@ -1,9 +1,27 @@
 from confluent_kafka import TopicPartition,KafkaException
 import os
-import os
+from pathlib import Path
+import yaml
 
-BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:19092,localhost:29092,localhost:39092")
+CONFIG_PATH = Path(os.getenv("APP_CONFIG_FILE", Path(__file__).resolve().parent.parent / "config.yaml"))
 
+def load_yaml_config(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    with path.open("r", encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+_CFG = load_yaml_config(CONFIG_PATH)
+
+def get_setting(key: str, default=None):
+    if key in os.environ and os.environ[key] != "":
+        return os.environ[key]
+    return _CFG.get(key, default)
+
+BOOTSTRAP= get_setting(
+    "BOOTSTRAP",
+    "broker-1:9092,broker-2:9092,broker-3:9092",
+)
 FOUND = "tg.found"
 SEEDS = "tg.seeds"
 REGISTRY = "tg.registry"
@@ -17,6 +35,7 @@ WORKER_BATCH = 5
 MIN_MENTIONS = 1
 TRIES = 3
 TIMEOUT = 1.0
+LIMIT = 3
 
 def commit_positions(msgs):
     pos = {}
