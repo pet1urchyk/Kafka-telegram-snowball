@@ -1,8 +1,5 @@
-.venv/
-venv/
-env/
+.env/
 
-__pycache__/
 *.pyc
 *.pyo
 
@@ -10,5 +7,21 @@ __pycache__/
 logs/
 
 .env
-var/sessions
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.db-journal
+
+
 *.session
+*.session-journal
+var/sessions
+!var/sessions/.gitkeep
+var/analysis/*
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/

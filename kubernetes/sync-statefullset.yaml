@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: tg-db-sync
+  labels:
+    app: db-sync
+spec:
+  serviceName: "tg-db-sync"
+  replicas: 1
+  selector:
+    matchLabels:
+      app: db-sync
+  template:
+    metadata:
+      labels:
+        app: db-sync
+    spec:
+      containers:
+      - name: sync
+        image: tg-sync:latest
+        imagePullPolicy: IfNotPresent
+        envFrom:
+          - configMapRef:
+              name: crawler-config
+        command: ["sh", "-c"]
+        args:
+          - >
+            mkdir -p /data &&
+            exec python src/db_work.py sync
+        volumeMounts:
+          - name: db-data
+            mountPath: /data
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+          limits:
+            cpu: "300m"
+            memory: "256Mi"
+  volumeClaimTemplates:
+  - metadata:
+      name: db-data
+    spec:
+      accessModes: [ "ReadWriteOnce" ]
+      resources:
+        requests:
+          storage: 5Gi

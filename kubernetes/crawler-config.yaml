@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: crawler-config
+data:
+  BOOTSTRAP: "broker-1:9092,broker-2:9092,broker-3:9092"
+  DB_PATH: "/data/crawler_local.db"
