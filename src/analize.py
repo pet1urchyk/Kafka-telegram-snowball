@@ -15,13 +15,10 @@ def analyze_results():
     cursor = conn.cursor()
     
     try:
-        # Приклад підрахунку загальної кількості унікальних каналів у базі
         cursor.execute("SELECT count(*) FROM sqlite_master WHERE type='table';")
         tables = cursor.fetchall()
-        print(T"Знайдено таблиць у базі: {len(tables)}")
+        print(f"Знайдено таблиць у базі: {len(tables)}")
         
-        # Виведемо загальну статистику, якщо таблиця каналів існує
-        # (Назва таблиці може залежати від вашої реалізації SQLite-реєстру)
         cursor.execute("SELECT name FROM sqlite_master WHERE type='table';")
         for table_name in cursor.fetchall():
             t_name = table_name[0]

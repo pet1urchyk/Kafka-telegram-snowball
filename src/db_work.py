@@ -4,8 +4,8 @@ import logging
 import random
 import time
 import sys
-from db_sqlwork import init_db, save_registry_batch, save_edges_batch,get_all_registry,get_all_edges
-from common import BOOTSTRAP, REGISTRY, EDGES, TRIES,LIMIT,BATCH_SIZE,TIMEOUT
+from db_sqlwork import init_db, save_registry_batch, save_edges_batch,get_all_registry,get_all_edges,delete_registry_batch
+from common import BOOTSTRAP, REGISTRY, EDGES, TRIES,BATCH_SIZE,TIMEOUT
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
@@ -26,6 +26,24 @@ def save_with_retry(func, *args, **kwargs):
             time.sleep(max(0.1, wait_time))
             wait_time = (wait_time * 2) + random.uniform(-0.5, 0.5)
 
+def commit_positions(msgs):
+    positions = {}
+
+    for msg in msgs:
+        if msg is None or msg.error():
+            continue
+
+        key = (msg.topic(), msg.partition())
+        positions[key] = max(
+            positions.get(key, -1),
+            msg.offset() + 1,
+        )
+
+    return [
+        TopicPartition(topic, partition, offset)
+        for (topic, partition), offset in positions.items()
+    ]
+
 def main():
     init_db()
     consumer_conf = {
@@ -44,11 +62,12 @@ def main():
     registry_buffer = []
     edges_buffer = []
     messages_buffer = []
+    delete_registry_buffer = []
+    registry_states = {}
     last_flush_time = time.time()   
 
     try:
-        while True:
-            timeout = max(0.1, TIMEOUT - (time.time() - last_flush_time))
+        while True: 
             msgs = c.consume(num_messages=BATCH_SIZE,timeout=1.0)
             time_now = time.time()
             if msgs:
@@ -60,22 +79,69 @@ def main():
                         continue
                     topic = msg.topic()
                     value_raw = msg.value()
-                    if value_raw is None:
-                        messages_buffer.append(msg)
-                        continue
-                    data = json.loads(value_raw.decode("utf-8"))
-                    topic = msg.topic()
-
                     if topic == REGISTRY:
-                        channel_id = int(msg.key().decode("utf-8"))
-                        registry_buffer.append((
-                            channel_id,
-                            data["status"],
-                            int(data["depth"]),
-                            data["run_id"],
-                            data.get("username")
-                        ))
+                        try:
+                            channel_id = int(msg.key().decode("utf-8"))
+                        except (AttributeError, UnicodeDecodeError, ValueError) as exc:
+                            logger.error("Invalid registry key: %s", exc)
+                            messages_buffer.append(msg)
+                            continue
+
+                        registry_state_key = (msg.partition(), channel_id)
+
+                        if value_raw is None:
+                            row = None
+                        else:
+                            try:
+                                data = json.loads(value_raw.decode("utf-8"))
+                                row = (
+                                    channel_id,
+                                    data["status"],
+                                    int(data["depth"]),
+                                    data["run_id"],
+                                    data.get("username"),
+                                )
+                            except (
+                                UnicodeDecodeError,
+                                json.JSONDecodeError,
+                                KeyError,
+                                TypeError,
+                                ValueError,
+                            ) as exc:
+                                logger.error(
+                                    "Invalid registry value at %s[%s]@%s: %s",
+                                    topic,
+                                    msg.partition(),
+                                    msg.offset(),
+                                    exc,
+                                )
+                                messages_buffer.append(msg)
+                                continue
+
+                        current = registry_states.get(registry_state_key)
+
+                        if current is None or msg.offset() > current["offset"]:
+                            registry_states[registry_state_key] = {
+                                "channel_id": channel_id,
+                                "offset": msg.offset(),
+                                "row": row,
+                            }
                     elif topic == EDGES:
+                        if value_raw is None:
+                            messages_buffer.append(msg)
+                            continue
+                        try:
+                            data = json.loads(value_raw.decode("utf-8"))
+                        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                            logger.error(
+                                "Invalid edges value at %s[%s]@%s: %s",
+                                topic,
+                                msg.partition(),
+                                msg.offset(),
+                                exc,
+                            )
+                            messages_buffer.append(msg)
+                            continue
                         edges_buffer.append((
                         data["run_id"],
                         int(data["from_id"]),
@@ -85,9 +151,21 @@ def main():
                     ))
                     messages_buffer.append(msg)
 
+                registry_buffer = [
+                    state["row"]
+                    for state in registry_states.values()
+                    if state["row"] is not None
+                ]
+
+                delete_registry_buffer = [
+                    state["channel_id"]
+                    for state in registry_states.values()
+                    if state["row"] is None
+                ]
             should_flush = (
                 len(registry_buffer) >= BATCH_SIZE or
                 len(edges_buffer) >= BATCH_SIZE or
+                len(delete_registry_buffer) >= BATCH_SIZE or
                 (messages_buffer and (time_now - last_flush_time) >= TIMEOUT)
             )
 
@@ -97,14 +175,21 @@ def main():
                         save_with_retry(save_registry_batch, registry_buffer)
                     if edges_buffer:
                         save_with_retry(save_edges_batch, edges_buffer)
+                    if delete_registry_buffer:
+                        save_with_retry(delete_registry_batch,delete_registry_buffer)
                     
-                    c.commit(messages_buffer[-1], asynchronous=False)
+                    positions = commit_positions(messages_buffer)
+
+                    if positions:
+                        c.commit(offsets=positions, asynchronous=False)
                     
-                    logger.info(f"Flushed batch: {len(registry_buffer)} registry states, {len(edges_buffer)} edges.")
+                    logger.info(f"Flushed batch: {len(registry_buffer)} registry states, {len(edges_buffer)} edges, {len(delete_registry_buffer)} deleted registry entries.")
                     
                     registry_buffer.clear()
                     edges_buffer.clear()
                     messages_buffer.clear()
+                    delete_registry_buffer.clear()
+                    registry_states.clear() 
                     last_flush_time = time.time()
 
                 except Exception as e:
@@ -148,7 +233,7 @@ def restore_registry(topic=REGISTRY):
         "enable.idempotence": True,
     }
     p = Producer(producer_conf)
-    rows = get_all_registry(limit=LIMIT)
+    rows = get_all_registry()
     
     added_count = 0
     for row in rows:
@@ -198,7 +283,6 @@ def restore_edges(topic=EDGES):
                 if value is not None:
                     try:
                         edge_data = json.loads(value.decode("utf-8"))
-                        # Створюємо унікальний кортеж-ключ для ребра
                         edge_key = (
                             edge_data.get("run_id"),
                             int(edge_data.get("from_id")),
@@ -216,7 +300,7 @@ def restore_edges(topic=EDGES):
         "enable.idempotence": True,
     }
     p = Producer(producer_conf)
-    rows = get_all_edges(limit=LIMIT)
+    rows = get_all_edges()
     
     added_count = 0
     for row in rows:
@@ -241,7 +325,9 @@ def restore_edges(topic=EDGES):
 if __name__ == "__main__":
     if mode == "sync":
         main()
-    if mode == "registry":
+    elif mode == "registry":
         restore_registry()
-    if mode == "edges":
+    elif mode == "edges":
         restore_edges()
+    else:
+        raise SystemExit(f"Unknown mode: {mode}, choose sync for sync with kafka or registry for recreating registry in DB from kafka or edges for recreating edges in DB from kafka")
