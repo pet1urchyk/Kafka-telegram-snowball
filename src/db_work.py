@@ -38,7 +38,6 @@ def commit_positions(msgs):
             positions.get(key, -1),
             msg.offset() + 1,
         )
-
     return [
         TopicPartition(topic, partition, offset)
         for (topic, partition), offset in positions.items()
