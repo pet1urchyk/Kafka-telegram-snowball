@@ -36,6 +36,7 @@ MIN_MENTIONS = 1
 TRIES = 3
 TIMEOUT = 1.0
 LIMIT = 3
+LIMIT_SQL = 10000
 
 def commit_positions(msgs):
     pos = {}

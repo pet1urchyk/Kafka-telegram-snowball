@@ -37,11 +37,16 @@ def init_db():
 def get_all_registry(limit=None):
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("""
+        stmt = """
             SELECT channel_id, status, depth, run_id, username 
             FROM registry
-            LIMIT ?
-        """, (limit,))
+        """
+        if limit is not None:
+            stmt += " LIMIT ?"
+            cursor.execute(stmt, (limit,))
+        else:
+            cursor.execute(stmt)
+
         rows = cursor.fetchall()
         return [
             {
@@ -57,11 +62,15 @@ def get_all_registry(limit=None):
 def get_all_edges(limit=None):
     with get_connection() as conn:
         cursor = conn.cursor()
-        cursor.execute("""
+        stmt = """
             SELECT id, run_id, from_id, to_id, type, evidence 
             FROM edges
-            LIMIT ?
-        """, (limit,))
+        """
+        if limit is not None:
+            stmt += " LIMIT ?"
+            cursor.execute(stmt, (limit,))
+        else:
+            cursor.execute(stmt)
         rows = cursor.fetchall()
         return [
             {
@@ -96,6 +105,17 @@ def save_edges_batch(edges):
             INSERT INTO edges (run_id, from_id, to_id, type, evidence)
             VALUES (?, ?, ?, ?, ?)
         """, edges)
+        conn.commit()
+
+def delete_registry_batch(channel_ids):
+    if not channel_ids:
+        return
+    with get_connection() as conn:
+        cursor = conn.cursor()
+        cursor.executemany(
+            "DELETE FROM registry WHERE channel_id = ?",
+            [(channel_id,) for channel_id in channel_ids],
+        )
         conn.commit()
 
 def get_pending_channels():
