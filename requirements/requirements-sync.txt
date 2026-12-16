@@ -1,2 +1,4 @@
 confluent-kafka
+telethon
 PyYAML
+colorama

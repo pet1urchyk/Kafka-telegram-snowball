@@ -5,7 +5,6 @@ metadata:
   labels:
     app: tg-worker
 spec:
-  replicas: 2
   selector:
     matchLabels:
       app: tg-worker
