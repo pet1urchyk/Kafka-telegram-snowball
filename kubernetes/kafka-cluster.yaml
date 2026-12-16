@@ -3,6 +3,7 @@ kind: Service
 metadata:
   name: controller-1
 spec:
+  clusterIP: None
   selector:
     app: kafka-controller-1
   ports:
@@ -11,10 +12,11 @@ spec:
       targetPort: 9093
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: controller-1
 spec:
+  serviceName: controller-1
   replicas: 1
   selector:
     matchLabels:
@@ -27,7 +29,6 @@ spec:
       containers:
         - name: kafka
           image: apache/kafka:4.3.1
-          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 9093
           env:
@@ -42,9 +43,14 @@ spec:
             - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
               value: "CONTROLLER:PLAINTEXT"
             - name: KAFKA_CONTROLLER_QUORUM_VOTERS
-              value: "1@controller-1:9093,3@controller-2:9093,5@controller-3:9093"
+              value: "1@controller-1-0.controller-1.default.svc.cluster.local:9093,3@controller-2-0.controller-2.default.svc.cluster.local:9093,5@controller-3-0.controller-3.default.svc.cluster.local:9093"
             - name: CLUSTER_ID
               value: "cA6SnwySRveTR8Tu4jJleg"
+            - name: KAFKA_LOG_DIRS
+              value: "/var/lib/kafka/data"
+          volumeMounts:
+            - name: kafka-data
+              mountPath: /var/lib/kafka/data
           resources:
             requests:
               cpu: "100m"
@@ -52,12 +58,21 @@ spec:
             limits:
               cpu: "500m"
               memory: "512Mi"
+  volumeClaimTemplates:
+    - metadata:
+        name: kafka-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: controller-2
 spec:
+  clusterIP: None
   selector:
     app: kafka-controller-2
   ports:
@@ -66,10 +81,11 @@ spec:
       targetPort: 9093
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: controller-2
 spec:
+  serviceName: controller-2
   replicas: 1
   selector:
     matchLabels:
@@ -82,7 +98,6 @@ spec:
       containers:
         - name: kafka
           image: apache/kafka:4.3.1
-          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 9093
           env:
@@ -97,9 +112,14 @@ spec:
             - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
               value: "CONTROLLER:PLAINTEXT"
             - name: KAFKA_CONTROLLER_QUORUM_VOTERS
-              value: "1@controller-1:9093,3@controller-2:9093,5@controller-3:9093"
+              value: "1@controller-1-0.controller-1.default.svc.cluster.local:9093,3@controller-2-0.controller-2.default.svc.cluster.local:9093,5@controller-3-0.controller-3.default.svc.cluster.local:9093"
             - name: CLUSTER_ID
               value: "cA6SnwySRveTR8Tu4jJleg"
+            - name: KAFKA_LOG_DIRS
+              value: "/var/lib/kafka/data"
+          volumeMounts:
+            - name: kafka-data
+              mountPath: /var/lib/kafka/data
           resources:
             requests:
               cpu: "100m"
@@ -107,12 +127,21 @@ spec:
             limits:
               cpu: "500m"
               memory: "512Mi"
+  volumeClaimTemplates:
+    - metadata:
+        name: kafka-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: controller-3
 spec:
+  clusterIP: None
   selector:
     app: kafka-controller-3
   ports:
@@ -121,10 +150,11 @@ spec:
       targetPort: 9093
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: controller-3
 spec:
+  serviceName: controller-3
   replicas: 1
   selector:
     matchLabels:
@@ -137,7 +167,6 @@ spec:
       containers:
         - name: kafka
           image: apache/kafka:4.3.1
-          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 9093
           env:
@@ -152,9 +181,14 @@ spec:
             - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
               value: "CONTROLLER:PLAINTEXT"
             - name: KAFKA_CONTROLLER_QUORUM_VOTERS
-              value: "1@controller-1:9093,3@controller-2:9093,5@controller-3:9093"
+              value: "1@controller-1-0.controller-1.default.svc.cluster.local:9093,3@controller-2-0.controller-2.default.svc.cluster.local:9093,5@controller-3-0.controller-3.default.svc.cluster.local:9093"
             - name: CLUSTER_ID
               value: "cA6SnwySRveTR8Tu4jJleg"
+            - name: KAFKA_LOG_DIRS
+              value: "/var/lib/kafka/data"
+          volumeMounts:
+            - name: kafka-data
+              mountPath: /var/lib/kafka/data
           resources:
             requests:
               cpu: "100m"
@@ -162,12 +196,21 @@ spec:
             limits:
               cpu: "500m"
               memory: "512Mi"
+  volumeClaimTemplates:
+    - metadata:
+        name: kafka-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: broker-1
 spec:
+  clusterIP: None
   selector:
     app: kafka-broker-1
   ports:
@@ -176,10 +219,11 @@ spec:
       targetPort: 9092
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: broker-1
 spec:
+  serviceName: broker-1
   replicas: 1
   selector:
     matchLabels:
@@ -192,7 +236,6 @@ spec:
       containers:
         - name: kafka
           image: apache/kafka:4.3.1
-          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 9092
           env:
@@ -203,7 +246,7 @@ spec:
             - name: KAFKA_LISTENERS
               value: "PLAINTEXT://0.0.0.0:9092"
             - name: KAFKA_ADVERTISED_LISTENERS
-              value: "PLAINTEXT://broker-1:9092"
+              value: "PLAINTEXT://broker-1-0.broker-1.default.svc.cluster.local:9092"
             - name: KAFKA_CONTROLLER_LISTENER_NAMES
               value: "CONTROLLER"
             - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
@@ -219,13 +262,18 @@ spec:
             - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
               value: "2"
             - name: KAFKA_NUM_PARTITIONS
-              value: "3"
+              value: "6"
             - name: KAFKA_DEFAULT_REPLICATION_FACTOR
               value: "3"
             - name: KAFKA_CONTROLLER_QUORUM_VOTERS
-              value: "1@controller-1:9093,3@controller-2:9093,5@controller-3:9093"
+              value: "1@controller-1-0.controller-1.default.svc.cluster.local:9093,3@controller-2-0.controller-2.default.svc.cluster.local:9093,5@controller-3-0.controller-3.default.svc.cluster.local:9093"
             - name: CLUSTER_ID
               value: "cA6SnwySRveTR8Tu4jJleg"
+            - name: KAFKA_LOG_DIRS
+              value: "/var/lib/kafka/data"
+          volumeMounts:
+            - name: kafka-data
+              mountPath: /var/lib/kafka/data
           resources:
             requests:
               cpu: "150m"
@@ -233,12 +281,21 @@ spec:
             limits:
               cpu: "700m"
               memory: "768Mi"
+  volumeClaimTemplates:
+    - metadata:
+        name: kafka-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: broker-2
 spec:
+  clusterIP: None
   selector:
     app: kafka-broker-2
   ports:
@@ -247,10 +304,11 @@ spec:
       targetPort: 9092
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: broker-2
 spec:
+  serviceName: broker-2
   replicas: 1
   selector:
     matchLabels:
@@ -263,7 +321,6 @@ spec:
       containers:
         - name: kafka
           image: apache/kafka:4.3.1
-          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 9092
           env:
@@ -274,7 +331,7 @@ spec:
             - name: KAFKA_LISTENERS
               value: "PLAINTEXT://0.0.0.0:9092"
             - name: KAFKA_ADVERTISED_LISTENERS
-              value: "PLAINTEXT://broker-2:9092"
+              value: "PLAINTEXT://broker-2-0.broker-2.default.svc.cluster.local:9092"
             - name: KAFKA_CONTROLLER_LISTENER_NAMES
               value: "CONTROLLER"
             - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
@@ -290,13 +347,18 @@ spec:
             - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
               value: "2"
             - name: KAFKA_NUM_PARTITIONS
-              value: "3"
+              value: "6"
             - name: KAFKA_DEFAULT_REPLICATION_FACTOR
               value: "3"
             - name: KAFKA_CONTROLLER_QUORUM_VOTERS
-              value: "1@controller-1:9093,3@controller-2:9093,5@controller-3:9093"
+              value: "1@controller-1-0.controller-1.default.svc.cluster.local:9093,3@controller-2-0.controller-2.default.svc.cluster.local:9093,5@controller-3-0.controller-3.default.svc.cluster.local:9093"
             - name: CLUSTER_ID
               value: "cA6SnwySRveTR8Tu4jJleg"
+            - name: KAFKA_LOG_DIRS
+              value: "/var/lib/kafka/data"
+          volumeMounts:
+            - name: kafka-data
+              mountPath: /var/lib/kafka/data
           resources:
             requests:
               cpu: "150m"
@@ -304,12 +366,21 @@ spec:
             limits:
               cpu: "700m"
               memory: "768Mi"
+  volumeClaimTemplates:
+    - metadata:
+        name: kafka-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: broker-3
 spec:
+  clusterIP: None
   selector:
     app: kafka-broker-3
   ports:
@@ -318,10 +389,11 @@ spec:
       targetPort: 9092
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: broker-3
 spec:
+  serviceName: broker-3
   replicas: 1
   selector:
     matchLabels:
@@ -334,7 +406,6 @@ spec:
       containers:
         - name: kafka
           image: apache/kafka:4.3.1
-          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 9092
           env:
@@ -345,7 +416,7 @@ spec:
             - name: KAFKA_LISTENERS
               value: "PLAINTEXT://0.0.0.0:9092"
             - name: KAFKA_ADVERTISED_LISTENERS
-              value: "PLAINTEXT://broker-3:9092"
+              value: "PLAINTEXT://broker-3-0.broker-3.default.svc.cluster.local:9092"
             - name: KAFKA_CONTROLLER_LISTENER_NAMES
               value: "CONTROLLER"
             - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
@@ -361,13 +432,18 @@ spec:
             - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
               value: "2"
             - name: KAFKA_NUM_PARTITIONS
-              value: "3"
+              value: "6"
             - name: KAFKA_DEFAULT_REPLICATION_FACTOR
               value: "3"
             - name: KAFKA_CONTROLLER_QUORUM_VOTERS
-              value: "1@controller-1:9093,3@controller-2:9093,5@controller-3:9093"
+              value: "1@controller-1-0.controller-1.default.svc.cluster.local:9093,3@controller-2-0.controller-2.default.svc.cluster.local:9093,5@controller-3-0.controller-3.default.svc.cluster.local:9093"
             - name: CLUSTER_ID
               value: "cA6SnwySRveTR8Tu4jJleg"
+            - name: KAFKA_LOG_DIRS
+              value: "/var/lib/kafka/data"
+          volumeMounts:
+            - name: kafka-data
+              mountPath: /var/lib/kafka/data
           resources:
             requests:
               cpu: "150m"
@@ -375,3 +451,11 @@ spec:
             limits:
               cpu: "700m"
               memory: "768Mi"
+  volumeClaimTemplates:
+    - metadata:
+        name: kafka-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi

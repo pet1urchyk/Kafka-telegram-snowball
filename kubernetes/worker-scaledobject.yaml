@@ -1,0 +1,21 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: tg-worker-kafka-lag
+spec:
+  scaleTargetRef:
+    name: tg-worker
+  pollingInterval: 20
+  cooldownPeriod: 150
+  minReplicaCount: 0
+  maxReplicaCount: 6
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: "broker-1-0.broker-1.default.svc.cluster.local:9092,broker-2-0.broker-2.default.svc.cluster.local:9092,broker-3-0.broker-3.default.svc.cluster.local:9092"
+        consumerGroup: "tg.processor.workers"
+        topic: "tg.raw"
+        lagThreshold: "10"
+        activationLagThreshold: "0"
+        offsetResetPolicy: "earliest"
+        allowIdleConsumers: "false"

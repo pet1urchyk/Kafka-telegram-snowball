@@ -1,22 +1,16 @@
 from common import BOOTSTRAP, SEEDS,normalize_channel_id
 import json
-import sys
 from confluent_kafka import Producer
 from utils import attempt_connection_to_telegram, ensure_telegram_credentials
 import asyncio
+import sys
 def delivery(err,msg):
     if err is not None:
         print(f"Error.{err}")
     else:
         print(f"message delivered succesfully, {msg.value()}")
 
-async def main():
-    if len(sys.argv) < 3:
-        print("Usage: python seed_loader.py <channel_id_or_username> <run_id>")
-        sys.exit(1)
-
-    channel_input = sys.argv[1]
-    run_id = sys.argv[2]
+async def main(channel_id:str,run_id:int,callback_func):
     producer_conf = {
         'bootstrap.servers': BOOTSTRAP,
         'acks': 'all',
@@ -25,7 +19,7 @@ async def main():
     p = Producer(producer_conf)
     api_id, api_hash = ensure_telegram_credentials()
     client = await attempt_connection_to_telegram(api_id, api_hash)
-    idd = await normalize_channel_id(client, channel_input)
+    idd = await normalize_channel_id(client, channel_id)
     event = {
         "run_id": run_id,
         "channel_id": idd, 
@@ -38,14 +32,15 @@ async def main():
         topic=SEEDS,
         key=str(idd),
         value=json.dumps(event),
-        callback=delivery
+        callback=callback_func
     )
     p.flush()
-    print(f"Seed channel {channel_input} injected into {SEEDS} for run '{run_id}'.")
+    print(f"Seed channel {channel_id} injected into {SEEDS} for run '{run_id}'.")
 
-
-def mainn():
-    asyncio.run(main())
-
+def mainn(channel_id:str,run_id:int,delivery):
+    if len(sys.argv) != 3:
+        raise SystemExit("Usage: python src/seed_loader.py <channel_id> <run_id>")
+    asyncio.run(main(channel_id, run_id, delivery))
+    
 if __name__ == "__main__":
-    mainn()
+    mainn(sys.argv[1], sys.argv[2], delivery)
