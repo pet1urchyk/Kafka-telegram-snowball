@@ -55,8 +55,9 @@ def make_edge(run_id, from_id, to_id, kind, evidence):
 def rec_info(rec):
     rid = rec.get("entity_id", rec.get("id"))
     if rid is None:
-        return None, None
-    return int(rid), rec.get("username")
+        return None, None, None
+    access_hash = rec.get("access_hash")
+    return int(rid), rec.get("username"), int(access_hash) if access_hash is not None else None
 
 def parse(raw, seen, batch_new):
     parent_id = int(raw["channel"]["id"])
@@ -69,10 +70,10 @@ def parse(raw, seen, batch_new):
     forward_counts = {}
     link_counts = {}
     for rec in raw.get("recommendations", []):
-        rid, runame = rec_info(rec)
+        rid, runame, access_hash = rec_info(rec)
         if rid is None:
             continue
-        candidates.append((rid, runame, "recommendation"))
+        candidates.append((rid, runame, "recommendation", access_hash))
         edges.append(make_edge(run_id, parent_id, rid, "recommendation", "telegram_recommendation"))
 
     for m in raw.get("messages", []):
@@ -80,10 +81,12 @@ def parse(raw, seen, batch_new):
             if fwd and fwd.get("id") is not None:
                 fid = int(fwd["id"])
                 username = fwd.get("username")
+                access_hash = fwd.get("access_hash")
 
                 if fid not in forward_counts:
                     forward_counts[fid] = {
-                        "id": username,
+                        "username": username,
+                        "access_hash": access_hash,
                         "count": 0,
                     }
                 forward_counts[fid]["count"] += 1
@@ -96,46 +99,55 @@ def parse(raw, seen, batch_new):
                         f"msg_{m['message_id']}",
                     )
                 )
-            for id, uname in zip(m.get("text", ""), m.get("name","")):
+            outbound_links = m.get("outbound_links")
+            if outbound_links is None:
+                outbound_links = [
+                    {"id": link_id, "username": username}
+                    for link_id, username in zip(m.get("text", []), m.get("name", []))
+                ]
+            for link in outbound_links:
+                link_id = link["id"]
+                username = link.get("username")
                 edges.append(
                     make_edge(
                         run_id,
                         parent_id,
-                        id,
+                        link_id,
                         "outbound_link",
                         f"text_link_msg_{m['message_id']}",
                     )
                 )
-                if id not in link_counts:
-                    link_counts[id] = {
-                        "id": id,
+                if link_id not in link_counts:
+                    link_counts[link_id] = {
+                        "id": link_id,
                         "count": 0,
-                        "name":uname
+                        "name": username,
                     }
-                link_counts[id]["count"] += 1
+                link_counts[link_id]["count"] += 1
     for fid, info in forward_counts.items():
         if info["count"] >= MIN_MENTIONS:
             candidates.append(
-                (fid, info["id"], "forward")
+                (fid, info["username"], "forward", info["access_hash"])
             )
     for uname, info in link_counts.items():
         if info["count"] >= MIN_MENTIONS:
             candidates.append(
-                (info["id"], info["name"], "outbound_link")
+                (info["id"], info["name"], "outbound_link", None)
             )
     seeds, registry = [], []
     local_new = {}
     if parent_id not in seen and parent_id not in batch_new:
         local_new[parent_id] = parent_depth       
 
-    for child_id, username, via in candidates:
+    for child_id, username, via, access_hash in candidates:
         if child_id in seen or child_id in batch_new or child_id in local_new:
             continue                               
         if child_depth > MAX_DEPTH:
             continue                           
         local_new[child_id] = child_depth
         seeds.append({"run_id": run_id, "channel_id": child_id, "username": username,
-                      "depth": child_depth, "discovered_from": parent_id, "found_via": via})
+                  "access_hash": access_hash, "depth": child_depth,
+                  "discovered_from": parent_id, "found_via": via})
         registry.append((child_id, {"status": "queued", "depth": child_depth, "run_id": run_id, "username": username}))
 
     registry.append((parent_id, {"status": "crawled", "depth": parent_depth, "run_id": run_id, "username": parent_name}))

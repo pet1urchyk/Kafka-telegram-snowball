@@ -173,6 +173,7 @@ async def get_channel_recommendations(
                                     "entity_id": channel_id,
                                     "name": title,
                                     "username": username,
+                                    "access_hash": getattr(recommended_channel, "access_hash", None),
                                     "entity_type": _channel_type(recommended_channel),
                                 }
                             )
@@ -254,6 +255,7 @@ async def get_channel_recommendations(
                                         "entity_id": channel_id,
                                         "name": title,
                                         "username": username,
+                                        "access_hash": getattr(recommended_channel, "access_hash", None),
                                         "entity_type": _channel_type(recommended_channel),
                                     }
                                 )

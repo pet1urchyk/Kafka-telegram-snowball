@@ -29,10 +29,10 @@ EDGES = "tg.edges"
 DLQ = "tg.dlq"
 RAW = "tg.raw"
 
-MAX_DEPTH = 3
+MAX_DEPTH = int(get_setting("MAX_DEPTH", 3))
 BATCH_SIZE = 100
 WORKER_BATCH = 5
-MIN_MENTIONS = 3
+MIN_MENTIONS = int(get_setting("MIN_MENTIONS", 3))
 TRIES = 3
 TIMEOUT = 1.0
 LIMIT = 3

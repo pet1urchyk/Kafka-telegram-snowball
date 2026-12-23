@@ -7,7 +7,7 @@ spec:
     name: tg-raw
   pollingInterval: 20
   cooldownPeriod: 150
-  minReplicaCount: 0
+  minReplicaCount: 1
   maxReplicaCount: 6
   triggers:
     - type: kafka

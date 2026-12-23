@@ -1,9 +1,13 @@
 import sqlite3
+import os
+from pathlib import Path
 
-DB_NAME = "crawler_local.db"
+DB_NAME = os.getenv("DB_PATH", "crawler_local.db")
 
 def get_connection():
-    conn = sqlite3.connect(DB_NAME, timeout=30.0)
+    db_path = Path(DB_NAME)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path), timeout=30.0)
     conn.execute("PRAGMA journal_mode=WAL;")
     return conn
 
