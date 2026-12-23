@@ -20,9 +20,27 @@ async def main(channel_id:str,run_id:int,callback_func):
     api_id, api_hash = ensure_telegram_credentials()
     client = await attempt_connection_to_telegram(api_id, api_hash)
     idd = await normalize_channel_id(client, channel_id)
+    username = channel_id.strip()
+    if "t.me/" in username:
+        username = username.split("t.me/")[-1].split("/")[0].split("?")[0]
+    if username.lstrip("@").lstrip("-").isdigit():
+        username = None
+    elif username and not username.startswith("@"):
+        username = f"@{username}"
+
+    access_hash = None
+    if username:
+        seed_entity = await client.get_entity(username)
+        if int(seed_entity.id) != idd:
+            raise ValueError(
+                f"Username {username!r} resolved to {seed_entity.id}, expected {idd}"
+            )
+        access_hash = getattr(seed_entity, "access_hash", None)
     event = {
         "run_id": run_id,
         "channel_id": idd, 
+        "username": username,
+        "access_hash": access_hash,
         "depth": 0,
         "discovered_from": None,
         "found_via": "seed",

@@ -5,5 +5,7 @@ metadata:
 data:
   BOOTSTRAP: "broker-1-0.broker-1.default.svc.cluster.local:9092,broker-2-0.broker-2.default.svc.cluster.local:9092,broker-3-0.broker-3.default.svc.cluster.local:9092"
   DB_PATH: "/data/crawler_local.db"
+  MAX_DEPTH: "5"
+  MIN_MENTIONS: "3"
   DEFAULT_INCLUDE_RECOMMENDATIONS: "True"
   DEFAULT_RECOMMENDATIONS_DEPTH: "0" 

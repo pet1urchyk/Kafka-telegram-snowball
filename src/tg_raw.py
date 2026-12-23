@@ -9,11 +9,12 @@ from datetime import datetime, timezone
 
 from confluent_kafka import Consumer, KafkaException, Producer
 from telethon.errors import FloodWaitError
-from telethon.tl.types import Channel
+from telethon.tl.types import Channel, InputPeerChannel, PeerChannel
 
 from common import (
     BOOTSTRAP,
     DLQ,
+    REGISTRY,
     RAW,
     SEEDS,
     WORKER_BATCH,
@@ -61,12 +62,51 @@ def delivery(err, msg):
         logger.error(f"FAIL: {err}")
 
 async def fetch_raw_channel(client, event: dict) -> dict | None:
-    channel_identifier = event["channel_id"]
-    entity = await client.get_entity(channel_identifier)
+    channel_id = int(event["channel_id"])
+    try:
+        input_entity = await client.get_input_entity(PeerChannel(channel_id))
+        entity = await client.get_entity(input_entity)
+    except ValueError as cache_error:
+        username = event.get("username")
+        access_hash = event.get("access_hash")
+
+        if username:
+            try:
+                username = str(username).strip()
+                if not username.startswith("@"):
+                    username = f"@{username}"
+                entity = await client.get_entity(username)
+                if int(entity.id) != channel_id:
+                    return None
+            except (FloodWaitError, ConnectionError, TimeoutError):
+                raise
+            except Exception:
+                if access_hash is None:
+                    raise
+                logger.warning(
+                    "Could not resolve channel %s by username %s; trying its access_hash",
+                    channel_id,
+                    username,
+                    exc_info=True,
+                )
+                entity = await client.get_entity(
+                    InputPeerChannel(channel_id, int(access_hash))
+                )
+        elif access_hash is not None:
+            entity = await client.get_entity(
+                InputPeerChannel(channel_id, int(access_hash))
+            )
+        else:
+            raise ValueError(
+                f"No cached Telegram entity, username, or access_hash for "
+                f"channel {channel_id}"
+            ) from cache_error
+
+    if int(entity.id) != channel_id:
+        return None 
 
     if not (isinstance(entity, Channel) and getattr(entity, "broadcast", False)):
         return None
-
     raw_recommendations = []
     if Config.DEFAULT_INCLUDE_RECOMMENDATIONS:
         try:
@@ -97,21 +137,26 @@ async def fetch_raw_channel(client, event: dict) -> dict | None:
                     "id": await normalize_channel_id(client, fwd_id),
                     "title": getattr(fwd_chat, "title", None),
                     "username": getattr(fwd_chat, "username", None),
+                    "access_hash": getattr(fwd_chat, "access_hash", None),
                 }
         msg_text = msg.message or ""
         outbound_usernames = extract_usernames(msg_text) if msg_text else []
-        normalized_outbound = []
+        outbound_links = []
         for uname in outbound_usernames:
             try:
                 norm_id = await normalize_channel_id(client, uname)
-                normalized_outbound.append(norm_id)
-            except Exception:
-                pass
+                outbound_links.append({"id": norm_id, "username": uname})
+            except Exception as exc:
+                cause = exc
+                while cause is not None:
+                    if isinstance(cause, FloodWaitError):
+                        raise cause
+                    cause = cause.__cause__ or cause.__context__
+                logger.warning("Could not resolve Telegram link @%s; skipping it", uname)
         raw_messages.append({
             "message_id": msg.id,
             "date": msg.date.isoformat() if msg.date else None,
-            "text": normalized_outbound,
-            "name":outbound_usernames,
+            "outbound_links": outbound_links,
             "forward_from": fwd_info,
         })
     return {
@@ -148,7 +193,7 @@ async def main_async():
             if not positions:
                 continue
 
-            out_raw, out_dlq = [], []
+            out_raw, out_dlq, out_registry = [], [], []
             temp_error_occurred = False
 
             for msg in msgs:
@@ -157,6 +202,7 @@ async def main_async():
                         raise KafkaException(msg.error())
                     continue
 
+                event = None
                 try:
                     event = json.loads(msg.value().decode("utf-8"))
                     raw_payload = await fetch_raw_channel(client, event)
@@ -164,6 +210,18 @@ async def main_async():
                     if raw_payload:
                         key = str(raw_payload["channel"]["id"])
                         out_raw.append((key, json.dumps(raw_payload, ensure_ascii=False)))
+                    elif isinstance(event, dict) and all(
+                        key in event for key in ("channel_id", "depth", "run_id")
+                    ):
+                        skipped_state = {
+                            "status": "skipped",
+                            "depth": int(event["depth"]),
+                            "run_id": event["run_id"],
+                            "username": event.get("username"),
+                        }
+                        out_registry.append(
+                            (str(int(event["channel_id"])), json.dumps(skipped_state))
+                        )
 
                 except (FloodWaitError, ConnectionError, TimeoutError) as temp_e:
                     wait_sec = min(getattr(temp_e, "seconds", 10), 300)
@@ -177,6 +235,19 @@ async def main_async():
                 except Exception as perm_e:
                     logger.error(f"Постійна помилка [{type(perm_e).__name__}]: {perm_e}")
                     out_dlq.append((msg.key(), json.dumps(dlq_payload(msg, perm_e))))
+                    if isinstance(event, dict) and all(
+                        key in event for key in ("channel_id", "depth", "run_id")
+                    ):
+                        failed_state = {
+                            "status": "failed",
+                            "depth": int(event["depth"]),
+                            "run_id": event["run_id"],
+                            "username": event.get("username"),
+                            "error": str(perm_e),
+                        }
+                        out_registry.append(
+                            (str(int(event["channel_id"])), json.dumps(failed_state))
+                        )
 
             if temp_error_occurred:
                 rewind(c, msgs)
@@ -188,6 +259,8 @@ async def main_async():
                     p.produce(RAW, key=k, value=val, callback=delivery)
                 for k, val in out_dlq:
                     p.produce(DLQ, key=k, value=val, callback=delivery)
+                for k, val in out_registry:
+                    p.produce(REGISTRY, key=k, value=val, callback=delivery)
 
                 p.poll(0)
                 p.send_offsets_to_transaction(positions, c.consumer_group_metadata(), 10.0)
