@@ -8,7 +8,7 @@ spec:
   pollingInterval: 20
   cooldownPeriod: 150
   minReplicaCount: 1
-  maxReplicaCount: 6
+  maxReplicaCount: 1 # The number of your TG session should be equal to this number, otherwise you will have to deal with FloodWait error
   triggers:
     - type: kafka
       metadata:

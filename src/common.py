@@ -1,4 +1,5 @@
-from confluent_kafka import TopicPartition,KafkaException
+from confluent_kafka import KafkaError, KafkaException, TopicPartition
+from confluent_kafka.admin import AdminClient, ConfigResource, NewTopic, ResourceType
 import os
 from pathlib import Path
 import yaml
@@ -22,8 +23,9 @@ BOOTSTRAP= get_setting(
     "BOOTSTRAP",
     "broker-1:9092,broker-2:9092,broker-3:9092",
 )
-FOUND = "tg.found"
 SEEDS = "tg.seeds"
+FOUND = "tg.found"
+DEDUP_STATE = "tg.dedup.state"
 REGISTRY = "tg.registry"
 EDGES = "tg.edges"
 DLQ = "tg.dlq"
@@ -37,6 +39,46 @@ TRIES = 3
 TIMEOUT = 1.0
 LIMIT = 3
 LIMIT_SQL = 10000
+
+
+def ensure_topic(topic, num_partitions=1, config=None, replication_factor=3):
+    admin = AdminClient({"bootstrap.servers": BOOTSTRAP})
+    futures = admin.create_topics([
+        NewTopic(
+            topic,
+            num_partitions=num_partitions,
+            replication_factor=replication_factor,
+            config=config or {},
+        )
+    ])
+    try:
+        futures[topic].result()
+    except KafkaException as exc:
+        error = exc.args[0] if exc.args else None
+        if error is None or error.code() != KafkaError.TOPIC_ALREADY_EXISTS:
+            raise
+
+    metadata = admin.list_topics(topic=topic, timeout=10)
+    topic_metadata = metadata.topics.get(topic)
+    if topic_metadata is None or topic_metadata.error is not None:
+        raise RuntimeError(f"Kafka topic {topic!r} is unavailable")
+    if len(topic_metadata.partitions) != num_partitions:
+        raise RuntimeError(
+            f"Kafka topic {topic!r} must have {num_partitions} partition(s), "
+            f"but has {len(topic_metadata.partitions)}. Recreate it before startup."
+        )
+
+    if config:
+        resource = ConfigResource(ResourceType.TOPIC, topic)
+        described = admin.describe_configs([resource])[resource].result()
+        for key, expected in config.items():
+            entry = described.get(key)
+            if entry is None or entry.value != expected:
+                actual = entry.value if entry is not None else "<unset>"
+                raise RuntimeError(
+                    f"Kafka topic {topic!r} requires {key}={expected!r}; "
+                    f"found {actual!r}"
+                )
 
 def commit_positions(msgs):
     pos = {}
