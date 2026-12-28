@@ -8,9 +8,9 @@ import sys
 import uuid
 from common import (
     BOOTSTRAP,
+    FOUND,
     DLQ,
     RAW,
-    SEEDS, 
     WORKER_BATCH,
     EDGES,
     MAX_DEPTH,
@@ -20,6 +20,7 @@ from common import (
     commit_with_retry,
     dlq_payload,
     rewind,
+    ensure_topic,
 )
 
 logging.basicConfig(
@@ -134,7 +135,7 @@ def parse(raw, seen, batch_new):
             candidates.append(
                 (info["id"], info["name"], "outbound_link", None)
             )
-    seeds, registry = [], []
+    found, registry = [], []
     local_new = {}
     if parent_id not in seen and parent_id not in batch_new:
         local_new[parent_id] = parent_depth       
@@ -145,13 +146,12 @@ def parse(raw, seen, batch_new):
         if child_depth > MAX_DEPTH:
             continue                           
         local_new[child_id] = child_depth
-        seeds.append({"run_id": run_id, "channel_id": child_id, "username": username,
+        found.append({"run_id": run_id, "channel_id": child_id, "username": username,
                   "access_hash": access_hash, "depth": child_depth,
                   "discovered_from": parent_id, "found_via": via})
-        registry.append((child_id, {"status": "queued", "depth": child_depth, "run_id": run_id, "username": username}))
 
     registry.append((parent_id, {"status": "crawled", "depth": parent_depth, "run_id": run_id, "username": parent_name}))
-    return seeds, registry, edges, local_new
+    return found, registry, edges, local_new
 
 def restore_seen():
     restore_c = Consumer({
@@ -187,6 +187,7 @@ def restore_seen():
     return seen
 
 async def main_async():
+    ensure_topic(FOUND, num_partitions=1)
     c.subscribe([RAW])
     p.init_transactions()
     seen = restore_seen() 
@@ -202,7 +203,7 @@ async def main_async():
                 continue
 
             out_dlq = []
-            out_seed = []
+            out_found = []
             out_registry = []
             out_edges = []
             temp_error_occurred = False
@@ -216,12 +217,12 @@ async def main_async():
                 try:
                     raw = json.loads(msg.value().decode("utf-8"))
 
-                    seeds, registry, edges, local_new = parse(
+                    found, registry, edges, local_new = parse(
                         raw,
                         seen,
                         batch_new,
                     )
-                    out_seed.extend(seeds)
+                    out_found.extend(found)
                     out_registry.extend(registry)
                     out_edges.extend(edges)
                     batch_new.update(local_new)
@@ -245,11 +246,11 @@ async def main_async():
                 for k, val in out_dlq:
                     p.produce(DLQ, key=k, value=val)
 
-                for seed in out_seed:
+                for candidate in out_found:
                     p.produce(
-                        SEEDS,
-                        key=str(seed["channel_id"]),
-                        value=json.dumps(seed, ensure_ascii=False),
+                        FOUND,
+                        key=str(candidate["channel_id"]),
+                        value=json.dumps(candidate, ensure_ascii=False),
                     )
 
                 for channel_id, state in out_registry:

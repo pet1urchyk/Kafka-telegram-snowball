@@ -1,4 +1,4 @@
-from common import BOOTSTRAP, SEEDS,normalize_channel_id
+from common import BOOTSTRAP, FOUND, ensure_topic, normalize_channel_id
 import json
 from confluent_kafka import Producer
 from utils import attempt_connection_to_telegram, ensure_telegram_credentials
@@ -11,6 +11,7 @@ def delivery(err,msg):
         print(f"message delivered succesfully, {msg.value()}")
 
 async def main(channel_id:str,run_id:int,callback_func):
+    ensure_topic(FOUND, num_partitions=1)
     producer_conf = {
         'bootstrap.servers': BOOTSTRAP,
         'acks': 'all',
@@ -47,13 +48,13 @@ async def main(channel_id:str,run_id:int,callback_func):
         "title": "Seed Channel",
     }
     p.produce(
-        topic=SEEDS,
+        topic=FOUND,
         key=str(idd),
         value=json.dumps(event),
         callback=callback_func
     )
     p.flush()
-    print(f"Seed channel {channel_id} injected into {SEEDS} for run '{run_id}'.")
+    print(f"Seed channel {channel_id} submitted to {FOUND} for run '{run_id}'.")
 
 def mainn(channel_id:str,run_id:int,delivery):
     if len(sys.argv) != 3:
