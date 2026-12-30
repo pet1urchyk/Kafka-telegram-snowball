@@ -6,6 +6,7 @@ import os
 import socket
 import sys
 import uuid
+import ray
 from common import (
     BOOTSTRAP,
     FOUND,
@@ -21,7 +22,11 @@ from common import (
     dlq_payload,
     rewind,
     ensure_topic,
+    RAY_ADDRESS,
+    RAY_ENABLED,
+    RAY_TASK_TIMEOUT,
 )
+from ray_core import process_batch, _process_batch
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
@@ -48,110 +53,6 @@ p = Producer({
 def delivery_callback(err, msg):
     if err is not None:
         logger.error(f"Помилка доставки повідомлення: {err}")
-
-def make_edge(run_id, from_id, to_id, kind, evidence):
-    return {"run_id": run_id, "from_id": from_id, "to_id": to_id,
-            "type": kind, "evidence": evidence}
-
-def rec_info(rec):
-    rid = rec.get("entity_id", rec.get("id"))
-    if rid is None:
-        return None, None, None
-    access_hash = rec.get("access_hash")
-    return int(rid), rec.get("username"), int(access_hash) if access_hash is not None else None
-
-def parse(raw, seen, batch_new):
-    parent_id = int(raw["channel"]["id"])
-    parent_depth = int(raw["depth"])
-    parent_name = raw["channel"]["username"]
-    child_depth = parent_depth + 1
-    run_id = raw["run_id"]
-
-    edges, candidates = [], []       
-    forward_counts = {}
-    link_counts = {}
-    for rec in raw.get("recommendations", []):
-        rid, runame, access_hash = rec_info(rec)
-        if rid is None:
-            continue
-        candidates.append((rid, runame, "recommendation", access_hash))
-        edges.append(make_edge(run_id, parent_id, rid, "recommendation", "telegram_recommendation"))
-
-    for m in raw.get("messages", []):
-            fwd = m.get("forward_from")
-            if fwd and fwd.get("id") is not None:
-                fid = int(fwd["id"])
-                username = fwd.get("username")
-                access_hash = fwd.get("access_hash")
-
-                if fid not in forward_counts:
-                    forward_counts[fid] = {
-                        "username": username,
-                        "access_hash": access_hash,
-                        "count": 0,
-                    }
-                forward_counts[fid]["count"] += 1
-                edges.append(
-                    make_edge(
-                        run_id,
-                        fid,
-                        parent_id,
-                        "forward",
-                        f"msg_{m['message_id']}",
-                    )
-                )
-            outbound_links = m.get("outbound_links")
-            if outbound_links is None:
-                outbound_links = [
-                    {"id": link_id, "username": username}
-                    for link_id, username in zip(m.get("text", []), m.get("name", []))
-                ]
-            for link in outbound_links:
-                link_id = link["id"]
-                username = link.get("username")
-                edges.append(
-                    make_edge(
-                        run_id,
-                        parent_id,
-                        link_id,
-                        "outbound_link",
-                        f"text_link_msg_{m['message_id']}",
-                    )
-                )
-                if link_id not in link_counts:
-                    link_counts[link_id] = {
-                        "id": link_id,
-                        "count": 0,
-                        "name": username,
-                    }
-                link_counts[link_id]["count"] += 1
-    for fid, info in forward_counts.items():
-        if info["count"] >= MIN_MENTIONS:
-            candidates.append(
-                (fid, info["username"], "forward", info["access_hash"])
-            )
-    for uname, info in link_counts.items():
-        if info["count"] >= MIN_MENTIONS:
-            candidates.append(
-                (info["id"], info["name"], "outbound_link", None)
-            )
-    found, registry = [], []
-    local_new = {}
-    if parent_id not in seen and parent_id not in batch_new:
-        local_new[parent_id] = parent_depth       
-
-    for child_id, username, via, access_hash in candidates:
-        if child_id in seen or child_id in batch_new or child_id in local_new:
-            continue                               
-        if child_depth > MAX_DEPTH:
-            continue                           
-        local_new[child_id] = child_depth
-        found.append({"run_id": run_id, "channel_id": child_id, "username": username,
-                  "access_hash": access_hash, "depth": child_depth,
-                  "discovered_from": parent_id, "found_via": via})
-
-    registry.append((parent_id, {"status": "crawled", "depth": parent_depth, "run_id": run_id, "username": parent_name}))
-    return found, registry, edges, local_new
 
 def restore_seen():
     restore_c = Consumer({
@@ -188,9 +89,18 @@ def restore_seen():
 
 async def main_async():
     ensure_topic(FOUND, num_partitions=1)
-    c.subscribe([RAW])
     p.init_transactions()
-    seen = restore_seen() 
+    seen = restore_seen()
+    if RAY_ENABLED:
+        ray.init(
+            address=RAY_ADDRESS,
+            ignore_reinit_error=True,
+            runtime_env={"working_dir": "/app/src"},
+        )
+        logger.info("Connected to Ray at %s", RAY_ADDRESS)
+    else:
+        logger.warning("Ray disabled; using the local batch processor")
+    c.subscribe([RAW])
     try:
         while True:
             msgs = c.consume(num_messages=WORKER_BATCH, timeout=1.0)
@@ -203,11 +113,7 @@ async def main_async():
                 continue
 
             out_dlq = []
-            out_found = []
-            out_registry = []
-            out_edges = []
-            temp_error_occurred = False
-            batch_new = set() 
+            raw_items = []
 
             for msg in msgs:
                 if msg.error():
@@ -215,28 +121,45 @@ async def main_async():
                         raise KafkaException(msg.error())
                     continue
                 try:
-                    raw = json.loads(msg.value().decode("utf-8"))
-
-                    found, registry, edges, local_new = parse(
-                        raw,
-                        seen,
-                        batch_new,
-                    )
-                    out_found.extend(found)
-                    out_registry.extend(registry)
-                    out_edges.extend(edges)
-                    batch_new.update(local_new)
-
-                except (ConnectionError, TimeoutError) as temp_e:
-                    logger.warning(f"Temp error: {temp_e}. Doing rewind.")
-                    temp_error_occurred = True
-                    await asyncio.sleep(2)
-                    break
+                    raw_items.append(json.loads(msg.value().decode("utf-8")))
                 except Exception as perm_e:
                     logger.error(f"Perm error, sending to dlq: {perm_e}")
                     out_dlq.append((msg.key(), json.dumps(dlq_payload(msg, perm_e))))
 
-            if temp_error_occurred:
+            try:
+                seen_items = list(seen.items())
+                if RAY_ENABLED:
+                    result_ref = process_batch.remote(
+                        raw_items,
+                        seen_items,
+                        MAX_DEPTH,
+                        MIN_MENTIONS,
+                    )
+                    ready, pending = ray.wait(
+                        [result_ref],
+                        num_returns=1,
+                        timeout=RAY_TASK_TIMEOUT,
+                        fetch_local=True,
+                    )
+                    if not ready:
+                        raise TimeoutError(
+                            f"Ray batch task did not finish within {RAY_TASK_TIMEOUT}s"
+                        )
+                    ray_result = ray.get(ready[0])
+                else:
+                    ray_result = _process_batch(
+                        raw_items,
+                        seen_items,
+                        MAX_DEPTH,
+                        MIN_MENTIONS,
+                    )
+                out_found, out_registry, out_edges, batch_new = ray_result
+            except Exception as ray_error:
+                logger.warning(
+                    "Ray batch processing failed: %s. Doing rewind.",
+                    ray_error,
+                )
+                await asyncio.sleep(2)
                 rewind(c, msgs)
                 continue
 
@@ -274,6 +197,7 @@ async def main_async():
                 commit_with_retry(p)
                 for channel_id, state in out_registry:
                     seen[int(channel_id)] = int(state["depth"])
+                seen.update({int(channel_id): int(depth) for channel_id, depth in batch_new.items()})
                 logger.info(f"Batch succesfully commited.")
             except Exception as e:
                 logger.error(f"Transactionsal error: {e}")
@@ -285,7 +209,8 @@ async def main_async():
 
     finally:
         c.close()
-
+        if RAY_ENABLED:
+            ray.shutdown()
 
 def main():
     asyncio.run(main_async())

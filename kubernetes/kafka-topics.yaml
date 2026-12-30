@@ -1,0 +1,52 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-topics
+spec:
+  backoffLimit: 20
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: kafka-topics
+          image: apache/kafka:4.3.1
+          command: ["bash", "-c"]
+          args:
+            - |
+              set -e
+              bootstrap="broker-1-0.broker-1.default.svc.cluster.local:9092"
+
+              until /opt/kafka/bin/kafka-topics.sh --bootstrap-server "$bootstrap" --list >/dev/null 2>&1; do
+                echo "Waiting for Kafka..."
+                sleep 5
+              done
+
+              create_topic() {
+                topic="$1"
+                partitions="$2"
+                config="$3"
+                /opt/kafka/bin/kafka-topics.sh --bootstrap-server "$bootstrap" \
+                  --create --if-not-exists --topic "$topic" \
+                  --partitions "$partitions" --replication-factor 3
+
+                if [ -n "$config" ]; then
+                  /opt/kafka/bin/kafka-configs.sh --bootstrap-server "$bootstrap" \
+                    --entity-type topics --entity-name "$topic" \
+                    --alter --add-config "$config,min.insync.replicas=2"
+                else
+                  /opt/kafka/bin/kafka-configs.sh --bootstrap-server "$bootstrap" \
+                    --entity-type topics --entity-name "$topic" \
+                    --alter --add-config "min.insync.replicas=2"
+                fi
+              }
+
+              create_topic tg.seeds 6 "cleanup.policy=compact,min.cleanable.dirty.ratio=0.01"
+              create_topic tg.raw 6 "cleanup.policy=compact,min.cleanable.dirty.ratio=0.01"
+              create_topic tg.registry 6 "cleanup.policy=compact,min.cleanable.dirty.ratio=0.01"
+              create_topic tg.edges 6 "cleanup.policy=delete"
+              create_topic tg.dlq 6 "cleanup.policy=delete"
+              create_topic tg.found 1 "cleanup.policy=compact,min.cleanable.dirty.ratio=0.01"
+              create_topic tg.dedup.state 1 "cleanup.policy=compact"
+
+              echo "Kafka application topics are ready"

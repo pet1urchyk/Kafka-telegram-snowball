@@ -3,11 +3,23 @@ import shutil
 import subprocess
 import asyncio
 import sys
+import logging
+from colorama import Fore, Style
 
-
+logger = logging.getLogger(__name__)
 channel_id = sys.argv[1]
 run_id = sys.argv[2]
 
+def printC(string: str, colour: str, level: int = logging.INFO) -> None:
+    """Log colored text.
+
+    Args:
+        string (str): The text to log
+        colour (str): Color from colorama.Fore
+        level (int, optional): Logging level. Defaults to logging.INFO.
+    """
+    logger.log(level, "%s%s%s", colour, string, Style.RESET_ALL)
+    
 async def minikube():
     proc = await asyncio.create_subprocess_exec(
         "minikube", "ip",
@@ -37,6 +49,31 @@ async def session_check():
         print(f"Session file copied to {tg_session}")
     return None
 
+def intro() -> None:
+    """Display the introduction ASCII art and warning messages"""
+    printC(r'''
+              __________-------____                 ____-------__________
+          \------____-------___--__---------__--___-------____------/
+           \//////// / / / / / \   _-------_   / \ \ \ \ \ \\\\\\\\/
+             \////-/-/------/_/_| /___   ___\ |_\_\------\-\-\\\\/
+               --//// / /  /  //|| (O)\ /(O) ||\\  \  \ \ \\\\--
+                    ---__/  // /| \_  /V\  _/ |\ \\  \__---
+                         -//  / /\_ busting _/\ \  \\-
+                           \_/_/ /\bad guys!/\ \_\_/
+                               ----\   |   /----
+                                    | -|- |
+                                   /   |   \
+                                   ---- \___|''', Fore.LIGHTMAGENTA_EX)
+    logger.info("                     ===================================")
+    logger.info("                     _TELEGRAM CHANNEL SNOWBALL SAMPLER_")
+    logger.info("                     Created by Tom Jarvis + Andrij Marčuk. Use for good")
+    logger.info("                     ===================================\n")
+
+    printC(
+        '-- Warning: Due to exponential growth, execution time can be extensive. \n   More than three iterations may take weeks. Apply appropriate filtering.\n'
+        '-- Use a sockpuppet account for Telegram research.\n-- Note: Tool lacks content filters. Be aware of potential illegal content.',
+        Fore.YELLOW)
+
 async def run_in_pod(pod_name: str, script_path: str, *script_args: str, namespace: str = "default") -> str:
     cmd = [
         "kubectl", "exec", pod_name,
@@ -65,6 +102,7 @@ def main():
 
 if __name__ == "__main__":
     try:
+        intro()
         main()
     except KeyboardInterrupt:
         print("Stopping...")

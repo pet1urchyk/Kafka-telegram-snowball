@@ -36,6 +36,18 @@ def init_db():
         cursor.execute("""
             CREATE INDEX IF NOT EXISTS idx_registry_status ON registry(status);
         """)
+        cursor.execute("""
+            DELETE FROM edges
+            WHERE id NOT IN (
+                SELECT MIN(id)
+                FROM edges
+                GROUP BY run_id, from_id, to_id, type, evidence
+            )
+        """)
+        cursor.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_edges_event
+            ON edges(run_id, from_id, to_id, type, evidence)
+        """)
         conn.commit()
 
 def get_all_registry(limit=None):
@@ -106,7 +118,7 @@ def save_edges_batch(edges):
     with get_connection() as conn:
         cursor = conn.cursor()
         cursor.executemany("""
-            INSERT INTO edges (run_id, from_id, to_id, type, evidence)
+            INSERT OR IGNORE INTO edges (run_id, from_id, to_id, type, evidence)
             VALUES (?, ?, ?, ?, ?)
         """, edges)
         conn.commit()

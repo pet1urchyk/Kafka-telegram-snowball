@@ -1,2 +1,4 @@
 confluent-kafka
 PyYAML
+ray[default]==2.53.0
+Telethon

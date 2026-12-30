@@ -3,6 +3,7 @@ from confluent_kafka.admin import AdminClient, ConfigResource, NewTopic, Resourc
 import os
 from pathlib import Path
 import yaml
+from telethon.errors import FloodWaitError
 
 CONFIG_PATH = Path(os.getenv("APP_CONFIG_FILE", Path(__file__).resolve().parent.parent / "config.yaml"))
 
@@ -39,6 +40,9 @@ TRIES = 3
 TIMEOUT = 1.0
 LIMIT = 3
 LIMIT_SQL = 10000
+RAY_ENABLED = get_setting("RAY_ENABLED", "True").lower() == "true"
+RAY_ADDRESS = get_setting("RAY_ADDRESS", "ray://ray-head:10001")
+RAY_TASK_TIMEOUT = float(get_setting("RAY_TASK_TIMEOUT", 30.0))
 
 
 def ensure_topic(topic, num_partitions=1, config=None, replication_factor=3):
@@ -139,6 +143,8 @@ async def normalize_channel_id(client, channel_identifier) -> int:
             try:
                 entity = await client.get_entity(uname)
                 return int(entity.id)
+            except FloodWaitError:
+                raise
             except Exception as e:
                 last_err = e
 

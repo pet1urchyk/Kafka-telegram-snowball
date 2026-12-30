@@ -115,7 +115,6 @@ async def fetch_raw_channel(client, event: dict) -> dict | None:
                 client,
                 entity,
                 max_depth=Config.DEFAULT_RECOMMENDATIONS_DEPTH,
-                edge_list_writer=None,
                 link_records=[],
                 run_name=event["run_id"],
                 entity_records=rec_entities,
