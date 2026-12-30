@@ -222,8 +222,17 @@ async def main_async():
                             (str(int(event["channel_id"])), json.dumps(skipped_state))
                         )
 
-                except (FloodWaitError, ConnectionError, TimeoutError) as temp_e:
-                    wait_sec = min(getattr(temp_e, "seconds", 10), 300)
+                except FloodWaitError as temp_e:
+                    wait_sec = int(temp_e.seconds) + 5
+                    logger.warning(
+                        f"Telegram FloodWait [{temp_e.__class__.__name__}]: {temp_e}. "
+                        f"Чекаємо повні {wait_sec}s ({wait_sec // 60} хв) та робимо rewind."
+                    )
+                    temp_error_occurred = True
+                    await asyncio.sleep(wait_sec)
+                    break
+                except (ConnectionError, TimeoutError) as temp_e:
+                    wait_sec = min(int(getattr(temp_e, "seconds", 10) or 10), 300)
                     logger.warning(
                         f"Тимчасова помилка [{type(temp_e).__name__}]: {temp_e}. "
                         f"Чекаємо {wait_sec}s та робимо rewind."
